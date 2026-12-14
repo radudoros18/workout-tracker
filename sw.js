@@ -1,7 +1,7 @@
 // Keeps the app working offline: every file is cached on first load and served from the cache.
 // Bump VERSION whenever a file changes, so phones fetch the new files.
-const VERSION = 'v1';
-const FILES = ['./', 'index.html', 'style.css', 'app.js', 'logic.js', 'generated.js', 'manifest.webmanifest', 'icon-192.png', 'icon-512.png', 'apple-touch-icon.png'];
+const VERSION = 'v2';
+const FILES = ['./', 'index.html', 'style.css', 'app.js', 'logic.js', 'i18n.js', 'generated.js', 'manifest.webmanifest', 'icon-192.png', 'icon-512.png', 'apple-touch-icon.png'];
 
 self.addEventListener('install', e => {
   e.waitUntil(caches.open(VERSION).then(c => c.addAll(FILES)).then(() => self.skipWaiting()));

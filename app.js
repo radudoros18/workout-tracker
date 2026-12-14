@@ -1,6 +1,7 @@
 // Workout tracker for iPhone (and any browser). Same features and data format as the Android app.
 import * as L from './logic.js';
 import { DEMOS, INKS } from './generated.js';
+import { t, tn, count, setLang, getLang, nameVariants } from './i18n.js';
 
 // ================= Storage: IndexedDB, everything on this phone =================
 
@@ -24,7 +25,7 @@ let st; // the whole app state; same shape as a backup file
 
 /** Saves the whole state. Every change calls this at once; IndexedDB keeps the writes in order. */
 function save() {
-  idb('kv', 'readwrite', s => s.put(st, 'state')).catch(e => toast(`Couldn't save: ${e?.message ?? e}`));
+  idb('kv', 'readwrite', s => s.put(st, 'state')).catch(e => toast(t("Couldn't save: {0}", e?.message ?? e)));
 }
 
 const mediaUrls = new Map();
@@ -44,12 +45,15 @@ const mediaKeys = () => idb('media', 'readonly', s => s.getAllKeys()).then(k => 
 
 const MUSCLE = { CHEST: 'Chest', BACK: 'Back', SHOULDERS: 'Shoulders', BICEPS: 'Biceps', TRICEPS: 'Triceps', FOREARMS: 'Forearms', CORE: 'Core', QUADS: 'Quads', HAMSTRINGS: 'Hamstrings', GLUTES: 'Glutes', CALVES: 'Calves', FULL_BODY: 'Full body', OTHER: 'Other' };
 const TYPE = { PUSH: 'Push', PULL: 'Pull', LEGS: 'Legs', OTHER: 'Other' };
-const plural = (n, word) => `${n} ${word}${n === 1 ? '' : 's'}`;
 const fmtRest = sec => `${Math.floor(sec / 60)}:${String(sec % 60).padStart(2, '0')}`;
 const minutes = (a, b) => Math.max(0, Math.floor((b - a) / 60000));
-const fmtDay = ms => new Date(ms).toLocaleDateString(undefined, { weekday: 'short', day: 'numeric', month: 'short' });
-const fmtDateTime = ms => new Date(ms).toLocaleString(undefined, { weekday: 'long', day: 'numeric', month: 'long', hour: '2-digit', minute: '2-digit' });
-const fmtVolume = v => Math.round(v).toLocaleString();
+// Dates and numbers follow the language picked in Settings; "Phone" leaves them to the phone.
+const loc = () => (langPref() === 'system' ? undefined : getLang());
+const cap = s => s.charAt(0).toUpperCase() + s.slice(1);
+const fmtDay = ms => new Date(ms).toLocaleDateString(loc(), { weekday: 'short', day: 'numeric', month: 'short' });
+const fmtDateTime = ms => cap(new Date(ms).toLocaleString(loc(), { weekday: 'long', day: 'numeric', month: 'long', hour: '2-digit', minute: '2-digit' }));
+const fmtVolume = v => Math.round(v).toLocaleString(loc());
+const fw = w => (getLang() === 'ro' ? L.fmtWeight(w).replace('.', ',') : L.fmtWeight(w)); // Romanian writes 62,5
 const typeColor = t => `var(--${t.toLowerCase()})`;
 
 // ================= DOM helpers =================
@@ -108,7 +112,7 @@ function confirmDialog(title, text, confirm) {
     const d = h('dialog', { class: 'alert' },
       h('h2', null, title), h('p', null, text),
       h('div', { class: 'actions' },
-        h('button', { class: 'btn text', onclick: () => { d.close(); done(false); } }, 'Cancel'),
+        h('button', { class: 'btn text', onclick: () => { d.close(); done(false); } }, t('Cancel')),
         h('button', { class: 'btn text', onclick: () => { d.close(); done(true); } }, confirm)));
     d.addEventListener('close', () => { d.remove(); done(false); });
     document.body.append(d);
@@ -145,6 +149,17 @@ function applyTheme() {
   inks = null;
 }
 darkQuery.addEventListener('change', () => { applyTheme(); render(); });
+
+// ================= Language: English or Romanian, picked in Settings (kept on this phone, not in backups) =================
+
+const langPref = () => localStorage.getItem('lang') ?? 'system';
+function applyLang() {
+  const p = langPref();
+  setLang(p === 'system' ? (navigator.language?.toLowerCase().startsWith('ro') ? 'ro' : 'en') : p);
+  document.documentElement.lang = getLang();
+  document.title = t('Workout tracker');
+}
+addEventListener('languagechange', () => { applyLang(); render(); });
 
 function inkColors() {
   if (inks) return inks;
@@ -256,11 +271,11 @@ function thumb(ex, cls = '', t = 1) {
 function bigDemo(ex) {
   const box = h('div', { class: 'demo' });
   if (ex.mediaPath) {
-    const img = h('img', { alt: 'Your picture' });
+    const img = h('img', { alt: t('Your picture') });
     mediaUrl(ex.mediaPath).then(u => { if (u) img.src = u; });
     box.append(img);
   } else if (DEMOS[ex.demoKey]) box.append(demoCanvas(ex.demoKey, null));
-  else box.append(h('p', { class: 'muted', style: 'padding:24px;text-align:center' }, 'No demo yet. Edit the exercise to add a picture or GIF.'));
+  else box.append(h('p', { class: 'muted', style: 'padding:24px;text-align:center' }, t('No demo yet. Edit the exercise to add a picture or GIF.')));
   return box;
 }
 
@@ -316,7 +331,7 @@ function restTick() {
     if (document.visibilityState === 'visible') {
       beep();
       navigator.vibrate?.([250, 150, 250, 150, 400]); // Android browsers only
-      toast('Rest is over');
+      toast(t('Rest is over'));
       document.body.classList.remove('flash');
       void document.body.offsetWidth; // restart the animation
       document.body.classList.add('flash');
@@ -331,12 +346,12 @@ function restTick() {
 function restBar() {
   if (!rest.endsAt) return null;
   return h('div', { class: 'rest', id: 'rest' },
-    h('div', { class: 'row' }, h('strong', { class: 'grow' }, 'Rest'), h('span', { class: 'time' }, fmtRest(Math.ceil((rest.endsAt - Date.now()) / 1000)))),
+    h('div', { class: 'row' }, h('strong', { class: 'grow' }, t('Rest')), h('span', { class: 'time' }, fmtRest(Math.ceil((rest.endsAt - Date.now()) / 1000)))),
     h('div', { class: 'progress' }, h('div', { style: 'width:100%' })),
     h('div', { class: 'btns' },
       h('button', { class: 'btn outlined', onclick: () => addRest(-15) }, '−15 s'),
       h('button', { class: 'btn outlined', onclick: () => addRest(15) }, '+15 s'),
-      h('button', { class: 'btn filled', onclick: () => { stopRest(); render(); } }, 'Skip')));
+      h('button', { class: 'btn filled', onclick: () => { stopRest(); render(); } }, t('Skip'))));
 }
 
 // ================= Keep the screen on during a workout =================
@@ -391,7 +406,7 @@ const TABS = [['/', 'Today', 'home'], ['/program', 'Program', 'list'], ['/exerci
 
 function appBar(title, { backTo, sub, actions } = {}) {
   return h('header', { class: `bar${backTo ? ' has-back' : ''}` },
-    backTo && iconBtn('back', 'Back', () => back(backTo)),
+    backTo && iconBtn('back', t('Go back'), () => back(backTo)),
     h('div', { class: 'title' }, h('h1', null, title), sub && h('div', { class: 'sub', id: 'bar-sub' }, sub)),
     actions);
 }
@@ -405,14 +420,14 @@ function render(newPage = false) {
     page = screen(r);
   } catch (e) {
     console.error(e);
-    page = { bar: appBar('Something went wrong', { backTo: '/' }), body: [h('p', null, String(e.message ?? e))] };
+    page = { bar: appBar(t('Something went wrong'), { backTo: '/' }), body: [h('p', null, String(e.message ?? e))] };
   }
   const isTab = TABS.some(([p]) => p === r);
   const running = L.active(st);
-  const tabs = isTab && h('nav', { class: 'tabs', 'aria-label': 'Sections' }, TABS.map(([p, label, ic]) =>
+  const tabs = isTab && h('nav', { class: 'tabs', 'aria-label': t('Sections') }, TABS.map(([p, label, ic]) =>
     h('button', { 'aria-current': p === r ? 'page' : null, onclick: () => tab(p) },
       h('span', { class: 'pill' }, icon(ic)),
-      p === '/' && running ? 'Workout' : label,
+      p === '/' && running ? t('Workout') : t(label),
       p === '/' && running && h('span', { class: 'badge' }))));
   const app = document.getElementById('app');
   app.replaceChildren(...[page.bar, h('main', null, page.body), page.fab,
@@ -436,7 +451,7 @@ function screen(r) {
   if (r === '/history') return historyScreen();
   if ((m = r.match(/^\/session\/([^/]+)$/))) return sessionScreen(decodeURIComponent(m[1]));
   if (r === '/settings') return settingsScreen();
-  return { bar: appBar('Not found', { backTo: '/' }), body: [] };
+  return { bar: appBar(t('Not found'), { backTo: '/' }), body: [] };
 }
 const enc = encodeURIComponent;
 
@@ -447,37 +462,37 @@ function todayScreen() {
   const next = L.nextWorkout(ws, hist);
   const start = id => { L.startWorkout(st, id, 'Empty workout'); save(); render(true); };
   const body = [
-    h('p', { class: 'muted', style: 'margin:0 0 12px;font-size:17px' }, new Date().toLocaleDateString(undefined, { weekday: 'long', day: 'numeric', month: 'long' })),
+    h('p', { class: 'muted', style: 'margin:0 0 12px;font-size:17px' }, cap(new Date().toLocaleDateString(loc(), { weekday: 'long', day: 'numeric', month: 'long' }))),
   ];
   if (next) {
     const items = L.workoutItems(st, next.id);
     const sets = items.reduce((n, x) => n + x.sets, 0);
     const mins = Math.floor(items.reduce((n, x) => n + x.sets * (x.restSec + 40), 0) / 60);
     body.push(h('section', { class: 'next stack' },
-      h('div', { class: 'row', style: 'gap:8px' }, h('span', { class: 'dot', style: `background:${typeColor(next.type)}` }), h('strong', { class: 'small' }, 'Up next')),
-      h('h2', null, next.name),
-      h('div', { class: 'small' }, `${plural(items.length, 'exercise')} · ${plural(sets, 'set')} · about ${mins} min`),
+      h('div', { class: 'row', style: 'gap:8px' }, h('span', { class: 'dot', style: `background:${typeColor(next.type)}` }), h('strong', { class: 'small' }, t('Up next'))),
+      h('h2', null, tn(next.name)),
+      h('div', { class: 'small' }, `${count(items.length, 'exercise')} · ${count(sets, 'set')} · ${t('about {0} min', mins)}`),
       items.map(x => {
         const ex = L.exercise(st, x.exerciseId);
-        return ex && h('div', { class: 'row' }, thumb(ex, 's40'), h('span', { class: 'grow ellipsis' }, ex.name), h('strong', { class: 'small' }, `${x.sets} × ${x.reps}`));
+        return ex && h('div', { class: 'row' }, thumb(ex, 's40'), h('span', { class: 'grow ellipsis' }, tn(ex.name)), h('strong', { class: 'small' }, `${x.sets} × ${x.reps}`));
       }),
-      h('button', { class: 'btn filled big', onclick: () => start(next.id) }, icon('play'), `Start ${next.name}`)));
+      h('button', { class: 'btn filled big', onclick: () => start(next.id) }, icon('play'), t('Start {0}', tn(next.name)))));
   } else {
-    body.push(h('p', { class: 'muted' }, 'Your program is empty. Add a workout on the Program tab, or start an empty one.'));
+    body.push(h('p', { class: 'muted' }, t('Your program is empty. Add a workout on the Program tab, or start an empty one.')));
   }
   if (hist[0]) {
-    body.push(h('button', { class: 'btn text', style: 'padding:12px 0', onclick: () => go(`/session/${enc(hist[0].id)}`) }, `Last: ${hist[0].name}, ${fmtDay(hist[0].startedAt)}`));
+    body.push(h('button', { class: 'btn text', style: 'padding:12px 0', onclick: () => go(`/session/${enc(hist[0].id)}`) }, t('Last: {0}, {1}', tn(hist[0].name), fmtDay(hist[0].startedAt))));
   }
-  body.push(h('p', { class: 'section' }, 'Or pick another'));
+  body.push(h('p', { class: 'section' }, t('Or pick another')));
   const others = ws.filter(w => w.id !== next?.id).map(w =>
-    h('button', { class: 'card tap row', onclick: () => start(w.id), 'aria-label': `Start ${w.name}` },
+    h('button', { class: 'card tap row', onclick: () => start(w.id), 'aria-label': t('Start {0}', tn(w.name)) },
       h('span', { class: 'dot', style: `background:${typeColor(w.type)}` }),
-      h('span', { class: 'grow' }, h('div', null, w.name), h('div', { class: 'small muted' }, `${TYPE[w.type]} · ${plural(L.workoutItems(st, w.id).length, 'exercise')}`)),
+      h('span', { class: 'grow' }, h('div', null, tn(w.name)), h('div', { class: 'small muted' }, `${t(TYPE[w.type])} · ${count(L.workoutItems(st, w.id).length, 'exercise')}`)),
       icon('play')));
   others.push(h('button', { class: 'card tap row', onclick: () => start(null) }, icon('add'),
-    h('span', { class: 'grow' }, h('div', null, 'Empty workout'), h('div', { class: 'small muted' }, 'Add exercises as you go'))));
+    h('span', { class: 'grow' }, h('div', null, tn('Empty workout')), h('div', { class: 'small muted' }, t('Add exercises as you go')))));
   body.push(h('div', { class: 'stack', style: 'margin-top:12px' }, others));
-  return { bar: appBar('Today', { actions: iconBtn('settings', 'Settings', () => go('/settings')) }), body };
+  return { bar: appBar(t('Today'), { actions: iconBtn('settings', t('Settings'), () => go('/settings')) }), body };
 }
 
 // ================= Active workout =================
@@ -486,33 +501,35 @@ function workoutScreen(s) {
   const ses = L.sessionExercises(st, s.id);
   const all = L.sessionSets(st, s.id);
   const done = all.filter(x => x.done).length;
-  const sub = `${done} of ${plural(all.length, 'set')} · ${minutes(s.startedAt, Date.now())} min`;
+  const sub = t('{0} of {1} · {2} min', done, count(all.length, 'set'), minutes(s.startedAt, Date.now()));
 
   const finish = async () => {
     const undone = all.length - done;
-    const text = done === 0 ? 'No sets are ticked, so nothing will be saved.'
-      : undone > 0 ? `${plural(undone, 'set')} ${undone === 1 ? 'is' : 'are'} not ticked and won't be saved.` : `${plural(done, 'set')} will be saved.`;
-    if (await confirmDialog('Finish workout?', text, 'Finish')) { stopRest(); L.finish(st, s.id); save(); render(true); }
+    const text = done === 0 ? t('No sets are ticked, so nothing will be saved.')
+      : undone === 1 ? t("{0} is not ticked and won't be saved.", count(undone, 'set'))
+      : undone > 1 ? t("{0} are not ticked and won't be saved.", count(undone, 'set'))
+      : t('{0} will be saved.', count(done, 'set'));
+    if (await confirmDialog(t('Finish workout?'), text, t('Finish'))) { stopRest(); L.finish(st, s.id); save(); render(true); }
   };
   const discard = async () => {
-    if (await confirmDialog('Discard this workout?', 'Nothing from it will be saved.', 'Discard')) { stopRest(); L.deleteSession(st, s.id); save(); render(true); }
+    if (await confirmDialog(t('Discard this workout?'), t('Nothing from it will be saved.'), t('Discard'))) { stopRest(); L.deleteSession(st, s.id); save(); render(true); }
   };
 
   const body = [
     h('div', { class: 'progress', style: 'margin-bottom:12px' }, h('div', { style: `width:${all.length ? (done / all.length) * 100 : 0}%` })),
     h('div', { class: 'stack' },
-      ses.length ? null : h('p', { class: 'muted' }, 'No exercises yet. Add one below.'),
+      ses.length ? null : h('p', { class: 'muted' }, t('No exercises yet. Add one below.')),
       ses.map((se, i) => exerciseCard(s, se, i, ses.length)),
-      h('button', { class: 'btn outlined wide', onclick: () => pickExercise(ex => { L.addExercise(st, s.id, ex.id); save(); render(); }) }, icon('add'), 'Add exercise'),
-      h('label', null, h('span', { class: 'label' }, 'Notes'),
+      h('button', { class: 'btn outlined wide', onclick: () => pickExercise(ex => { L.addExercise(st, s.id, ex.id); save(); render(); }) }, icon('add'), t('Add exercise')),
+      h('label', null, h('span', { class: 'label' }, t('Notes')),
         h('textarea', { class: 'field', rows: 2, value: s.notes, oninput: e => { s.notes = e.target.value; save(); } }))),
   ];
   return {
-    bar: appBar(s.name, {
+    bar: appBar(tn(s.name), {
       sub,
       actions: [
-        h('button', { class: 'btn tonal', onclick: finish }, 'Finish'),
-        iconBtn('more', 'More options', () => menu([['settings', 'Settings', () => go('/settings')], ['delete', 'Discard workout', discard]])),
+        h('button', { class: 'btn tonal', onclick: finish }, t('Finish')),
+        iconBtn('more', t('More options'), () => menu([['settings', t('Settings'), () => go('/settings')], ['delete', t('Discard workout'), discard]])),
       ],
     }),
     body,
@@ -520,7 +537,7 @@ function workoutScreen(s) {
   };
 }
 
-function exerciseCard(s, se, index, count) {
+function exerciseCard(s, se, index, total) {
   const ex = L.exercise(st, se.exerciseId);
   if (!ex) return null;
   const sets = L.setsOf(st, se.id);
@@ -528,19 +545,19 @@ function exerciseCard(s, se, index, count) {
   const act = fn => () => { fn(); save(); render(); };
   return h('section', { class: 'card stack', style: 'padding:12px;gap:8px' },
     h('div', { class: 'row' },
-      h('button', { 'aria-label': `Show how to do ${ex.name}`, onclick: () => demoSheet(ex) }, thumb(ex)),
-      h('div', { class: 'grow' }, h('div', { style: 'font-size:17px;font-weight:500' }, ex.name),
-        h('div', { class: 'small muted' }, `${se.reps} reps · rest ${fmtRest(se.restSec)}`)),
-      iconBtn('more', 'More options', () => menu([
-        index > 0 && ['up', 'Move up', act(() => L.moveSessionExercise(st, s.id, se.id, -1))],
-        index < count - 1 && ['down', 'Move down', act(() => L.moveSessionExercise(st, s.id, se.id, 1))],
-        ['delete', 'Remove exercise', act(() => L.removeSessionExercise(st, se.id))],
+      h('button', { 'aria-label': t('Show how to do {0}', tn(ex.name)), onclick: () => demoSheet(ex) }, thumb(ex)),
+      h('div', { class: 'grow' }, h('div', { style: 'font-size:17px;font-weight:500' }, tn(ex.name)),
+        h('div', { class: 'small muted' }, t('{0} reps · rest {1}', se.reps, fmtRest(se.restSec)))),
+      iconBtn('more', t('More options'), () => menu([
+        index > 0 && ['up', t('Move up'), act(() => L.moveSessionExercise(st, s.id, se.id, -1))],
+        index < total - 1 && ['down', t('Move down'), act(() => L.moveSessionExercise(st, s.id, se.id, 1))],
+        ['delete', t('Remove exercise'), act(() => L.removeSessionExercise(st, se.id))],
       ]))),
-    last.length ? h('div', { class: 'small muted' }, `Last time: ${last.map(x => `${L.fmtWeight(x.weight) || '–'}×${x.reps ?? '–'}`).join(' · ')}`) : null,
-    sets.map((x, i) => setRow(x, i, s.unit, se.restSec, ex.name)),
+    last.length ? h('div', { class: 'small muted' }, t('Last time: {0}', last.map(x => `${fw(x.weight) || '–'}×${x.reps ?? '–'}`).join(' · '))) : null,
+    sets.map((x, i) => setRow(x, i, s.unit, se.restSec, tn(ex.name))),
     h('div', { class: 'row', style: 'gap:0' },
-      h('button', { class: 'btn text', onclick: act(() => L.addSet(st, se.id)) }, 'Add set'),
-      sets.length > 1 && h('button', { class: 'btn text', onclick: act(() => L.removeLastSet(st, se.id)) }, 'Remove set')));
+      h('button', { class: 'btn text', onclick: act(() => L.addSet(st, se.id)) }, t('Add set')),
+      sets.length > 1 && h('button', { class: 'btn text', onclick: act(() => L.removeLastSet(st, se.id)) }, t('Remove set'))));
 }
 
 /** Number field that saves every change; keeps digits (and a decimal mark for weight) only. */
@@ -560,10 +577,10 @@ function numField(value, suffix, decimal, label, onValue) {
 function setRow(x, i, unit, restSec, name) {
   return h('div', { class: `set${x.done ? ' done' : ''}` },
     h('span', { class: 'n' }, i + 1),
-    numField(L.fmtWeight(x.weight), unit, true, `${name} set ${i + 1} weight`, t => { x.weight = L.parseWeight(t); save(); }),
-    numField(x.reps?.toString() ?? '', 'reps', false, `${name} set ${i + 1} reps`, t => { x.reps = L.parseReps(t); save(); }),
+    numField(fw(x.weight), unit, true, t('{0} set {1} weight', name, i + 1), v => { x.weight = L.parseWeight(v); save(); }),
+    numField(x.reps?.toString() ?? '', t('reps'), false, t('{0} set {1} reps', name, i + 1), v => { x.reps = L.parseReps(v); save(); }),
     h('button', {
-      class: 'tick', 'aria-pressed': String(x.done), 'aria-label': x.done ? `Undo ${name} set ${i + 1}` : `Log ${name} set ${i + 1}`,
+      class: 'tick', 'aria-pressed': String(x.done), 'aria-label': x.done ? t('Undo {0} set {1}', name, i + 1) : t('Log {0} set {1}', name, i + 1),
       onclick: () => {
         unlockAudio();
         x.done = !x.done;
@@ -576,9 +593,9 @@ function setRow(x, i, unit, restSec, name) {
 
 function demoSheet(ex) {
   sheet(close => [
-    h('h2', null, ex.name),
+    h('h2', null, tn(ex.name)),
     bigDemo(ex),
-    h('button', { class: 'btn text', style: 'margin-top:12px', onclick: () => { close(); go(`/exercise/${enc(ex.id)}`); } }, 'Progress'),
+    h('button', { class: 'btn text', style: 'margin-top:12px', onclick: () => { close(); go(`/exercise/${enc(ex.id)}`); } }, t('Progress')),
   ]);
 }
 
@@ -587,9 +604,9 @@ function demoSheet(ex) {
 function filterBox(state, onChange) {
   return h('div', { class: 'stack', style: 'gap:10px' },
     h('div', { class: 'search-wrap' }, icon('search'),
-      h('input', { class: 'field search', type: 'search', placeholder: 'Search', value: state.q, 'aria-label': 'Search', oninput: e => { state.q = e.target.value; onChange(); } })),
-    h('div', { class: 'chips', role: 'group', 'aria-label': 'Muscle group' },
-      [[null, 'All'], ...Object.entries(MUSCLE)].map(([m, label]) =>
+      h('input', { class: 'field search', type: 'search', placeholder: t('Search'), value: state.q, 'aria-label': t('Search'), oninput: e => { state.q = e.target.value; onChange(); } })),
+    h('div', { class: 'chips', role: 'group', 'aria-label': t('Muscle group') },
+      [[null, t('All')], ...Object.entries(MUSCLE).map(([m, l]) => [m, t(l)])].map(([m, label]) =>
         h('button', { class: 'chip', 'aria-pressed': String(state.m === m), onclick: e => {
           state.m = m;
           e.currentTarget.parentElement.querySelectorAll('.chip').forEach(c => c.setAttribute('aria-pressed', 'false'));
@@ -598,15 +615,22 @@ function filterBox(state, onChange) {
         } }, label))));
 }
 
-const filtered = f => L.exercisesSorted(st).filter(e => (f.m == null || e.muscle === f.m) && (!f.q.trim() || e.name.toLowerCase().includes(f.q.trim().toLowerCase())));
+const fold = s => s.normalize('NFD').replace(/\p{M}/gu, '').toLowerCase(); // "impins" finds "Împins"
+const filtered = f => {
+  const q = fold(f.q.trim());
+  return st.exercises
+    .filter(e => (f.m == null || e.muscle === f.m) && (!q || fold(tn(e.name)).includes(q) || fold(e.name).includes(q)))
+    .sort((a, b) => tn(a.name).localeCompare(tn(b.name), getLang(), { sensitivity: 'base' }));
+};
+const muscleText = ex => t(MUSCLE[ex.muscle]) + (ex.custom ? ` · ${t('Custom')}` : '');
 
 const exerciseItem = (ex, onclick) => h('button', { class: 'item', onclick },
   thumb(ex),
-  h('span', { class: 'grow' }, h('div', { class: 'name' }, ex.name), h('div', { class: 'meta' }, MUSCLE[ex.muscle] + (ex.custom ? ' · Custom' : ''))));
+  h('span', { class: 'grow' }, h('div', { class: 'name' }, tn(ex.name)), h('div', { class: 'meta' }, muscleText(ex))));
 
 function exerciseList(f, onPick) {
   const list = filtered(f);
-  return list.length ? list.map(ex => exerciseItem(ex, () => onPick(ex))) : h('p', { class: 'muted', style: 'padding:8px 16px' }, 'No exercises match.');
+  return list.length ? list.map(ex => exerciseItem(ex, () => onPick(ex))) : h('p', { class: 'muted', style: 'padding:8px 16px' }, t('No exercises match.'));
 }
 
 function pickExercise(onPick) {
@@ -614,9 +638,9 @@ function pickExercise(onPick) {
   sheet(close => {
     const box = h('div', { class: 'list' });
     const fill = () => box.replaceChildren(...[exerciseList(f, ex => { close(); onPick(ex); })].flat(),
-      h('button', { class: 'btn text', style: 'margin:8px 16px', onclick: () => { close(); go('/exercise/new'); } }, icon('add'), 'New exercise'));
+      h('button', { class: 'btn text', style: 'margin:8px 16px', onclick: () => { close(); go('/exercise/new'); } }, icon('add'), t('New exercise')));
     fill();
-    return [h('h2', null, 'Add exercise'), filterBox(f, () => { fill(); requestAnimationFrame(drawStills); }), box];
+    return [h('h2', null, t('Add exercise')), filterBox(f, () => { fill(); requestAnimationFrame(drawStills); }), box];
   });
   requestAnimationFrame(drawStills);
 }
@@ -627,9 +651,9 @@ function exercisesScreen() {
   const fill = () => { box.replaceChildren(...[exerciseList(exFilter, ex => go(`/exercise/${enc(ex.id)}`))].flat()); requestAnimationFrame(drawStills); };
   fill();
   return {
-    bar: appBar('Exercises'),
+    bar: appBar(t('Exercises')),
     body: [filterBox(exFilter, fill), box],
-    fab: h('button', { class: 'fab', onclick: () => go('/exercise/new') }, icon('add'), 'New exercise'),
+    fab: h('button', { class: 'fab', onclick: () => go('/exercise/new') }, icon('add'), t('New exercise')),
   };
 }
 
@@ -638,19 +662,19 @@ function exerciseScreen(id) {
   if (!ex) return { bar: appBar('', { backTo: '/exercises' }), body: [] };
   const best = L.bestPerSession(L.exerciseHistory(st, id)).slice(0, 20);
   const stills = ex.mediaPath
-    ? [h('div', { class: 'still' }, thumb(ex, '', 0), 'Your picture')]
-    : DEMOS[ex.demoKey] ? [h('div', { class: 'still' }, thumb(ex, '', 0), 'Start'), h('div', { class: 'still' }, thumb(ex, '', 1), 'End')] : [];
+    ? [h('div', { class: 'still' }, thumb(ex, '', 0), t('Your picture'))]
+    : DEMOS[ex.demoKey] ? [h('div', { class: 'still' }, thumb(ex, '', 0), t('Start')), h('div', { class: 'still' }, thumb(ex, '', 1), t('End'))] : [];
   return {
-    bar: appBar(ex.name, { backTo: '/exercises', actions: iconBtn('edit', 'Edit', () => go(`/exercise/${enc(id)}/edit`)) }),
+    bar: appBar(tn(ex.name), { backTo: '/exercises', actions: iconBtn('edit', t('Edit'), () => go(`/exercise/${enc(id)}/edit`)) }),
     body: h('div', { class: 'stack', style: 'gap:16px' },
-      h('div', { class: 'muted', style: 'font-size:17px' }, MUSCLE[ex.muscle] + (ex.custom ? ' · Custom' : '')),
+      h('div', { class: 'muted', style: 'font-size:17px' }, muscleText(ex)),
       bigDemo(ex),
       stills.length ? h('div', { class: 'stills' }, stills) : null,
-      h('p', { class: 'section' }, 'Progress'),
+      h('p', { class: 'section' }, t('Progress')),
       best.length ? best.map(b => h('div', { class: 'row', style: 'padding:4px 0' },
-        h('div', { class: 'grow' }, h('div', { class: 'small muted' }, fmtDay(b.startedAt)), h('div', { style: 'font-size:17px' }, `${L.fmtWeight(b.weight)} ${b.unit} × ${b.reps}`)),
-        h('div', { class: 'small muted' }, `≈ ${L.fmtWeight(Math.round(b.e1rm * 10) / 10)} ${b.unit} 1RM`)))
-        : h('p', { class: 'muted' }, 'Not done yet. Your best set from each workout will show here.')),
+        h('div', { class: 'grow' }, h('div', { class: 'small muted' }, fmtDay(b.startedAt)), h('div', { style: 'font-size:17px' }, `${fw(b.weight)} ${b.unit} × ${b.reps}`)),
+        h('div', { class: 'small muted' }, `≈ ${fw(Math.round(b.e1rm * 10) / 10)} ${b.unit} 1RM`)))
+        : h('p', { class: 'muted' }, t('Not done yet. Your best set from each workout will show here.'))),
   };
 }
 
@@ -669,14 +693,15 @@ function editExerciseScreen(id) {
 
   const save_ = async () => {
     const name = d.name.trim().slice(0, 60);
-    if (!name) return showError('Give it a name');
-    if (!d.muscle) return showError('Pick a muscle group');
+    if (!name) return showError(t('Give it a name'));
+    if (!d.muscle) return showError(t('Pick a muscle group'));
     const exId = id ?? L.newId();
-    if (!builtIn && L.sameName(st, name, exId)) return showError('An exercise with this name already exists');
+    const taken = st.exercises.some(e => e.id !== exId && nameVariants(e.name).some(n => n.toLowerCase() === name.toLowerCase()));
+    if (!builtIn && taken) return showError(t('An exercise with this name already exists'));
     let mediaPath = d.mediaPath;
     if (d.file) {
-      if (d.file.size > MAX_MEDIA) return showError('The picture is larger than 15 MB.');
-      try { mediaPath = await putMedia(d.file); } catch (e) { return showError(`Couldn't save the picture: ${e?.message ?? e}`); }
+      if (d.file.size > MAX_MEDIA) return showError(t('The picture is larger than 15 MB.'));
+      try { mediaPath = await putMedia(d.file); } catch (e) { return showError(t("Couldn't save the picture: {0}", e?.message ?? e)); }
     }
     const old = ex?.mediaPath;
     if (ex) Object.assign(ex, builtIn ? { mediaPath } : { name, muscle: d.muscle, mediaPath });
@@ -688,8 +713,8 @@ function editExerciseScreen(id) {
   };
 
   const remove = async () => {
-    if (L.sessionUses(st, id)) return showError("It's in your history, so it can't be deleted.");
-    if (!(await confirmDialog(`Delete ${ex.name}?`, 'It is also removed from your program.', 'Delete'))) return;
+    if (L.sessionUses(st, id)) return showError(t("It's in your history, so it can't be deleted."));
+    if (!(await confirmDialog(t('Delete {0}?', tn(ex.name)), t('It is also removed from your program.'), t('Delete')))) return;
     const media = ex.mediaPath;
     L.deleteExercise(st, id);
     save();
@@ -709,35 +734,35 @@ function editExerciseScreen(id) {
     },
   });
   const previewBox = h('div', { class: 'thumb', style: 'width:96px;height:96px;border-radius:16px' });
-  if (d.preview) previewBox.append(h('img', { src: d.preview, alt: 'Your picture', style: 'width:100%;height:100%;object-fit:cover' }));
-  else if (d.mediaPath) { const img = h('img', { alt: 'Your picture', style: 'width:100%;height:100%;object-fit:cover' }); mediaUrl(d.mediaPath).then(u => { if (u) img.src = u; }); previewBox.append(img); }
+  if (d.preview) previewBox.append(h('img', { src: d.preview, alt: t('Your picture'), style: 'width:100%;height:100%;object-fit:cover' }));
+  else if (d.mediaPath) { const img = h('img', { alt: t('Your picture'), style: 'width:100%;height:100%;object-fit:cover' }); mediaUrl(d.mediaPath).then(u => { if (u) img.src = u; }); previewBox.append(img); }
   else if (DEMOS[ex?.demoKey]) previewBox.append(demoCanvas(ex.demoKey, 1));
 
   return {
-    bar: appBar(id ? 'Edit exercise' : 'New exercise', {
+    bar: appBar(id ? t('Edit exercise') : t('New exercise'), {
       backTo: id ? `/exercise/${enc(id)}` : '/exercises',
-      actions: h('button', { class: 'btn text', onclick: save_ }, 'Save'),
+      actions: h('button', { class: 'btn text', onclick: save_ }, t('Save')),
     }),
     body: h('div', { class: 'stack', style: 'gap:24px' },
-      h('label', null, h('span', { class: 'label' }, 'Name'),
-        h('input', { class: 'field', value: d.name, disabled: builtIn, maxlength: 60, autocomplete: 'off', oninput: e => { d.name = e.target.value; } })),
-      h('div', null, h('span', { class: 'label' }, 'Muscle group'),
-        h('div', { class: 'chips wrap', role: 'group', 'aria-label': 'Muscle group' }, Object.entries(MUSCLE).map(([m, label]) =>
-          h('button', { class: 'chip', 'aria-pressed': String(d.muscle === m), disabled: builtIn, onclick: () => { d.muscle = m; d.error = ''; render(); } }, label)))),
-      h('div', null, h('span', { class: 'label' }, 'Picture or animation'),
+      h('label', null, h('span', { class: 'label' }, t('Name')),
+        h('input', { class: 'field', value: builtIn ? tn(d.name) : d.name, disabled: builtIn, maxlength: 60, autocomplete: 'off', oninput: e => { d.name = e.target.value; } })),
+      h('div', null, h('span', { class: 'label' }, t('Muscle group')),
+        h('div', { class: 'chips wrap', role: 'group', 'aria-label': t('Muscle group') }, Object.entries(MUSCLE).map(([m, label]) =>
+          h('button', { class: 'chip', 'aria-pressed': String(d.muscle === m), disabled: builtIn, onclick: () => { d.muscle = m; d.error = ''; render(); } }, t(label))))),
+      h('div', null, h('span', { class: 'label' }, t('Picture or animation')),
         h('div', { class: 'row', style: 'gap:16px;align-items:flex-start' }, previewBox,
           h('div', { class: 'grow stack', style: 'gap:8px' },
-            h('div', { class: 'small muted' }, 'A photo, GIF or animated WebP from your phone.'),
+            h('div', { class: 'small muted' }, t('A photo, GIF or animated WebP from your phone.')),
             h('div', { class: 'row', style: 'gap:4px;flex-wrap:wrap' },
-              h('button', { class: 'btn tonal', onclick: () => picker.click() }, 'Choose'),
+              h('button', { class: 'btn tonal', onclick: () => picker.click() }, t('Choose')),
               (d.preview || d.mediaPath) && h('button', { class: 'btn text', onclick: () => {
                 if (d.preview) URL.revokeObjectURL(d.preview);
                 Object.assign(d, { file: null, preview: null, mediaPath: null });
                 render();
-              } }, 'Remove picture'))))),
+              } }, t('Remove picture')))))),
       picker,
       d.error && h('p', { class: 'error', role: 'alert' }, d.error),
-      id && !builtIn && h('button', { class: 'btn text danger', style: 'align-self:flex-start', onclick: remove }, icon('delete'), 'Delete')),
+      id && !builtIn && h('button', { class: 'btn text danger', style: 'align-self:flex-start', onclick: remove }, icon('delete'), t('Delete'))),
   };
 }
 
@@ -746,22 +771,22 @@ function editExerciseScreen(id) {
 function programScreen() {
   const ws = L.workouts(st);
   return {
-    bar: appBar('Program'),
+    bar: appBar(t('Program')),
     body: h('div', { class: 'stack' },
-      h('p', { class: 'muted', style: 'margin:0' }, ws.length ? 'Today suggests these in order.' : 'No workouts yet.'),
+      h('p', { class: 'muted', style: 'margin:0' }, ws.length ? t('Today suggests these in order.') : t('No workouts yet.')),
       ws.map((w, i) => {
         const items = L.workoutItems(st, w.id);
         return h('div', { class: 'card row', style: 'padding:12px 4px 12px 16px' },
           h('button', { class: 'grow stack', style: 'gap:4px;text-align:left', onclick: () => go(`/program/${enc(w.id)}`) },
-            h('div', { class: 'row', style: 'gap:8px' }, h('span', { class: 'dot', style: `background:${typeColor(w.type)}` }), h('strong', { style: 'font-size:17px;font-weight:500' }, w.name)),
-            h('div', { class: 'small' }, `${TYPE[w.type]} · ${plural(items.length, 'exercise')} · ${plural(items.reduce((n, x) => n + x.sets, 0), 'set')}`),
+            h('div', { class: 'row', style: 'gap:8px' }, h('span', { class: 'dot', style: `background:${typeColor(w.type)}` }), h('strong', { style: 'font-size:17px;font-weight:500' }, tn(w.name))),
+            h('div', { class: 'small' }, `${t(TYPE[w.type])} · ${count(items.length, 'exercise')} · ${count(items.reduce((n, x) => n + x.sets, 0), 'set')}`),
             h('div', { class: 'small muted', style: 'display:-webkit-box;-webkit-line-clamp:2;-webkit-box-orient:vertical;overflow:hidden' },
-              items.map(x => L.exercise(st, x.exerciseId)?.name).filter(Boolean).join(', '))),
+              items.map(x => L.exercise(st, x.exerciseId)?.name).filter(Boolean).map(tn).join(', '))),
           h('div', { class: 'stack', style: 'gap:0' },
-            iconBtn('up', `Move ${w.name} up`, () => { L.moveWorkout(st, w.id, -1); save(); render(); }, i === 0),
-            iconBtn('down', `Move ${w.name} down`, () => { L.moveWorkout(st, w.id, 1); save(); render(); }, i === ws.length - 1)));
+            iconBtn('up', t('Move {0} up', tn(w.name)), () => { L.moveWorkout(st, w.id, -1); save(); render(); }, i === 0),
+            iconBtn('down', t('Move {0} down', tn(w.name)), () => { L.moveWorkout(st, w.id, 1); save(); render(); }, i === ws.length - 1)));
       })),
-    fab: h('button', { class: 'fab', onclick: () => go('/program/new') }, icon('add'), 'New workout'),
+    fab: h('button', { class: 'fab', onclick: () => go('/program/new') }, icon('add'), t('New workout')),
   };
 }
 
@@ -770,16 +795,17 @@ function editWorkoutScreen(id) {
   const w = id ? st.workouts.find(x => x.id === id) : null;
   if (id && !w) return { bar: appBar('', { backTo: '/program' }), body: [] };
   const d = (drafts[r] ??= {
-    name: w?.name ?? '', type: w?.type ?? 'OTHER', error: '',
+    name: w ? tn(w.name) : '', type: w?.type ?? 'OTHER', error: '',
     items: id ? L.workoutItems(st, id).map(x => ({ key: L.newId(), exerciseId: x.exerciseId, sets: String(x.sets), reps: x.reps, rest: String(x.restSec) })) : [],
   });
   const leave = () => { delete drafts[r]; };
   const move = (i, by) => { d.items.splice(i + by, 0, d.items.splice(i, 1)[0]); render(); };
 
   const save_ = () => {
-    const name = d.name.trim().slice(0, 40);
-    if (!name) { d.error = 'Give it a name'; return render(); }
-    if (!d.items.length) { d.error = 'Add at least one exercise'; return render(); }
+    const typed = d.name.trim().slice(0, 40);
+    const name = w && typed === tn(w.name) ? w.name : typed; // an unchanged built-in name stays as stored
+    if (!name) { d.error = t('Give it a name'); return render(); }
+    if (!d.items.length) { d.error = t('Add at least one exercise'); return render(); }
     const wid = id ?? L.newId();
     const position = w?.position ?? st.workouts.length;
     const clamp = (t, lo, hi, def) => { const v = parseInt(t, 10); return Number.isFinite(v) ? Math.min(hi, Math.max(lo, v)) : def; };
@@ -790,62 +816,62 @@ function editWorkoutScreen(id) {
     save(); leave(); back('/program');
   };
   const remove = async () => {
-    if (!(await confirmDialog(`Delete ${w.name}?`, 'Its history stays.', 'Delete'))) return;
+    if (!(await confirmDialog(t('Delete {0}?', tn(w.name)), t('Its history stays.'), t('Delete')))) return;
     L.deleteWorkout(st, id); save(); leave(); back('/program');
   };
   const small = (x, key, label, mode, filter) => h('label', null, h('span', { class: 'label', style: 'font-size:12px;margin-bottom:2px' }, label),
     h('input', { class: 'field', value: x[key], inputmode: mode, autocomplete: 'off', oninput: e => { e.target.value = filter(e.target.value); x[key] = e.target.value; } }));
 
   return {
-    bar: appBar(id ? 'Edit workout' : 'New workout', { backTo: '/program', actions: h('button', { class: 'btn text', onclick: save_ }, 'Save') }),
+    bar: appBar(id ? t('Edit workout') : t('New workout'), { backTo: '/program', actions: h('button', { class: 'btn text', onclick: save_ }, t('Save')) }),
     body: h('div', { class: 'stack' },
-      h('label', null, h('span', { class: 'label' }, 'Name'),
-        h('input', { class: `field${d.error === 'Give it a name' ? ' invalid' : ''}`, value: d.name, maxlength: 40, autocomplete: 'off', oninput: e => { d.name = e.target.value; } })),
-      h('div', null, h('span', { class: 'label' }, 'Type'),
-        h('div', { class: 'segmented', role: 'group', 'aria-label': 'Type' }, Object.entries(TYPE).map(([t, label]) =>
-          h('button', { 'aria-pressed': String(d.type === t), onclick: () => { d.type = t; render(); } }, label)))),
+      h('label', null, h('span', { class: 'label' }, t('Name')),
+        h('input', { class: `field${d.error === t('Give it a name') ? ' invalid' : ''}`, value: d.name, maxlength: 40, autocomplete: 'off', oninput: e => { d.name = e.target.value; } })),
+      h('div', null, h('span', { class: 'label' }, t('Type')),
+        h('div', { class: 'segmented', role: 'group', 'aria-label': t('Type') }, Object.entries(TYPE).map(([ty, label]) =>
+          h('button', { 'aria-pressed': String(d.type === ty), onclick: () => { d.type = ty; render(); } }, t(label))))),
       d.items.map((x, i) => {
         const ex = L.exercise(st, x.exerciseId);
         return h('div', { class: 'card stack', style: 'padding:12px;gap:8px' },
           h('div', { class: 'row', style: 'gap:4px' },
             ex && thumb(ex, 's44'),
-            h('strong', { class: 'grow', style: 'font-weight:500;margin-left:8px' }, ex?.name ?? ''),
-            iconBtn('up', 'Move up', () => move(i, -1), i === 0),
-            iconBtn('down', 'Move down', () => move(i, 1), i === d.items.length - 1),
-            iconBtn('close', 'Remove', () => { d.items.splice(i, 1); render(); })),
+            h('strong', { class: 'grow', style: 'font-weight:500;margin-left:8px' }, ex ? tn(ex.name) : ''),
+            iconBtn('up', t('Move up'), () => move(i, -1), i === 0),
+            iconBtn('down', t('Move down'), () => move(i, 1), i === d.items.length - 1),
+            iconBtn('close', t('Remove'), () => { d.items.splice(i, 1); render(); })),
           h('div', { class: 'trio' },
-            small(x, 'sets', 'Sets', 'numeric', v => v.replace(/\D/g, '').slice(0, 2)),
-            small(x, 'reps', 'Reps', 'text', v => v.slice(0, 12)),
-            small(x, 'rest', 'Rest (s)', 'numeric', v => v.replace(/\D/g, '').slice(0, 3))));
+            small(x, 'sets', t('Sets'), 'numeric', v => v.replace(/\D/g, '').slice(0, 2)),
+            small(x, 'reps', t('Reps'), 'text', v => v.slice(0, 12)),
+            small(x, 'rest', t('Rest (s)'), 'numeric', v => v.replace(/\D/g, '').slice(0, 3))));
       }),
       d.error && h('p', { class: 'error', role: 'alert', style: 'margin:0' }, d.error),
       h('button', { class: 'btn outlined wide', onclick: () => pickExercise(ex => {
         d.items.push({ key: L.newId(), exerciseId: ex.id, sets: '3', reps: '8-12', rest: '90' });
         d.error = ''; render();
-      }) }, icon('add'), 'Add exercise'),
-      id && h('button', { class: 'btn text danger', style: 'align-self:flex-start', onclick: remove }, icon('delete'), 'Delete')),
+      }) }, icon('add'), t('Add exercise')),
+      id && h('button', { class: 'btn text danger', style: 'align-self:flex-start', onclick: remove }, icon('delete'), t('Delete'))),
   };
 }
 
 // ================= History =================
 
 function summary(s, sets, vol) {
-  return `${plural(sets, 'set')} · ${fmtVolume(vol)} ${s.unit} · ${minutes(s.startedAt, s.endedAt ?? s.startedAt)} min`;
+  return `${count(sets, 'set')} · ${fmtVolume(vol)} ${s.unit} · ${minutes(s.startedAt, s.endedAt ?? s.startedAt)} min`;
 }
 
 function historyScreen() {
   const hist = L.history(st);
   return {
-    bar: appBar('History'),
+    bar: appBar(t('History')),
     body: h('div', { class: 'stack', style: 'gap:10px' },
-      hist.length ? null : h('p', { class: 'muted' }, 'Finished workouts show up here.'),
+      hist.length ? null : h('p', { class: 'muted' }, t('Finished workouts show up here.')),
       hist.map(s => {
         const sets = L.sessionSets(st, s.id);
         return h('button', { class: 'card tap row', onclick: () => go(`/session/${enc(s.id)}`) },
           h('span', { class: 'dot', style: `background:${typeColor(s.type)}` }),
           h('span', { class: 'grow' },
             h('div', { class: 'small muted' }, fmtDay(s.startedAt)),
-            h('div', { style: 'font-size:17px;font-weight:500' }, s.name),
+            h('div', { style: 'font-size:17px;font-weight:500' }, tn(s.name)),
             h('div', { class: 'small' }, summary(s, sets.filter(x => x.done).length, L.volume(sets)))));
       })),
   };
@@ -856,11 +882,11 @@ function sessionScreen(id) {
   if (!s) return { bar: appBar('', { backTo: '/history' }), body: [] };
   const all = L.sessionSets(st, id);
   const remove = async () => {
-    if (!(await confirmDialog('Delete this workout from history?', "This can't be undone.", 'Delete'))) return;
+    if (!(await confirmDialog(t('Delete this workout from history?'), t("This can't be undone."), t('Delete')))) return;
     L.deleteSession(st, id); save(); back('/history');
   };
   return {
-    bar: appBar(s.name, { backTo: '/history', actions: iconBtn('delete', 'Delete', remove) }),
+    bar: appBar(tn(s.name), { backTo: '/history', actions: iconBtn('delete', t('Delete'), remove) }),
     body: h('div', { class: 'stack' },
       h('div', null, h('div', { style: 'font-size:17px' }, fmtDateTime(s.startedAt)), h('div', { class: 'muted' }, summary(s, all.filter(x => x.done).length, L.volume(all)))),
       L.sessionExercises(st, id).map(se => {
@@ -868,10 +894,10 @@ function sessionScreen(id) {
         if (!ex) return null;
         return h('button', { class: 'card tap row', style: 'align-items:flex-start;padding:12px', onclick: () => go(`/exercise/${enc(ex.id)}`) },
           thumb(ex, 's44'),
-          h('div', { class: 'grow' }, h('div', { style: 'font-weight:600' }, ex.name),
-            L.setsOf(st, se.id).filter(x => x.done).map((x, i) => h('div', null, `${i + 1}.  ${L.fmtWeight(x.weight) || '–'} ${s.unit} × ${x.reps ?? '–'}`))));
+          h('div', { class: 'grow' }, h('div', { style: 'font-weight:600' }, tn(ex.name)),
+            L.setsOf(st, se.id).filter(x => x.done).map((x, i) => h('div', null, `${i + 1}.  ${fw(x.weight) || '–'} ${s.unit} × ${x.reps ?? '–'}`))));
       }),
-      s.notes.trim() && h('div', null, h('span', { class: 'label' }, 'Notes'), h('div', { style: 'white-space:pre-wrap' }, s.notes))),
+      s.notes.trim() && h('div', null, h('span', { class: 'label' }, t('Notes')), h('div', { style: 'white-space:pre-wrap' }, s.notes))),
   };
 }
 
@@ -888,13 +914,13 @@ function settingsScreen() {
     const name = `workouts-${new Date().toISOString().slice(0, 10)}.json`;
     const file = new File([L.encodeBackup(st)], name, { type: 'application/json' });
     if (matchMedia('(pointer: coarse)').matches && navigator.canShare?.({ files: [file] })) { // phones: Save to Files, AirDrop, mail …
-      try { await navigator.share({ files: [file] }); toast('Backup saved'); } catch (e) { if (e.name !== 'AbortError') toast(String(e.message ?? e)); }
+      try { await navigator.share({ files: [file] }); toast(t('Backup saved')); } catch (e) { if (e.name !== 'AbortError') toast(String(e.message ?? e)); }
       return;
     }
     const a = h('a', { href: URL.createObjectURL(file), download: name });
     a.click();
     setTimeout(() => URL.revokeObjectURL(a.href), 10000);
-    toast('Backup saved');
+    toast(t('Backup saved'));
   };
   const importInput = h('input', {
     type: 'file', accept: '.json,application/json,text/plain', hidden: true,
@@ -906,30 +932,31 @@ function settingsScreen() {
       try {
         const keys = await mediaKeys();
         b = L.decodeBackup(await file.text(), k => keys.has(k));
-      } catch (err) { importError = err.message; return render(); }
-      if (!(await confirmDialog('Replace all your data?', 'Everything in the app is replaced with the backup.', 'Import'))) return;
+      } catch (err) { importError = t(err.message); return render(); }
+      if (!(await confirmDialog(t('Replace all your data?'), t('Everything in the app is replaced with the backup.'), t('Import')))) return;
       stopRest();
       st = b; save();
       const keep = new Set(st.exercises.map(x => x.mediaPath).filter(Boolean));
       for (const k of await mediaKeys()) if (!keep.has(k)) deleteMedia(k); // pictures no exercise uses any more
-      importError = ''; applyTheme(); render(); toast('Backup restored');
+      importError = ''; applyTheme(); render(); toast(t('Backup restored'));
     },
   });
 
   return {
-    bar: appBar('Settings', { backTo: '/' }),
+    bar: appBar(t('Settings'), { backTo: '/' }),
     body: h('div', { class: 'stack', style: 'gap:28px' },
-      seg('Units', [['kg', 'kg'], ['lb', 'lb']], st.settings.unit, u => { st.settings.unit = u; }, 'New workouts use this unit. Past workouts keep theirs.'),
-      seg('Theme', [['system', 'System'], ['light', 'Light'], ['dark', 'Dark']], st.settings.theme, t => { st.settings.theme = t; applyTheme(); }),
+      seg(t('Units'), [['kg', 'kg'], ['lb', 'lb']], st.settings.unit, u => { st.settings.unit = u; }, t('New workouts use this unit. Past workouts keep theirs.')),
+      seg(t('Theme'), [['system', t('System')], ['light', t('Light')], ['dark', t('Dark')]], st.settings.theme, th => { st.settings.theme = th; applyTheme(); }),
+      seg(t('Language'), [['system', t('Phone')], ['en', 'English'], ['ro', 'Română']], langPref(), l => { localStorage.setItem('lang', l); applyLang(); }),
       h('div', { class: 'stack', style: 'gap:10px' },
-        h('span', { class: 'label', style: 'margin:0' }, 'Backup'),
-        h('div', null, 'Saves everything as one file. Pictures are not inside it. The Android app reads the same file.'),
+        h('span', { class: 'label', style: 'margin:0' }, t('Backup')),
+        h('div', null, t('Saves everything as one file. Pictures are not inside it. The Android app reads the same file.')),
         h('div', { class: 'row' },
-          h('button', { class: 'btn tonal', onclick: exportBackup }, 'Export'),
-          h('button', { class: 'btn outlined', onclick: () => importInput.click() }, 'Import')),
+          h('button', { class: 'btn tonal', onclick: exportBackup }, t('Export')),
+          h('button', { class: 'btn outlined', onclick: () => importInput.click() }, t('Import'))),
         importInput,
         importError && h('p', { class: 'error', role: 'alert', style: 'margin:0' }, importError)),
-      h('p', { class: 'small muted' }, 'This app works offline. Nothing leaves your phone. Exercise demos are drawn by the app. On iPhone: Share → Add to Home Screen to install it.')),
+      h('p', { class: 'small muted' }, t('This app works offline. Nothing leaves your phone. Exercise demos are drawn by the app. On iPhone: Share → Add to Home Screen to install it.'))),
   };
 }
 let importError = '';
@@ -937,10 +964,11 @@ let importError = '';
 // ================= Start =================
 
 (async () => {
+  applyLang();
   try {
     st = L.seed((await idb('kv', 'readonly', s => s.get('state'))) ?? null);
   } catch (e) {
-    document.getElementById('app').textContent = `This browser can't store data here (${e?.message ?? e}). In Safari, turn off Private Browsing.`;
+    document.getElementById('app').textContent = t("This browser can't store data here ({0}). In Safari, turn off Private Browsing.", e?.message ?? e);
     return;
   }
   save();
@@ -953,7 +981,7 @@ let importError = '';
     const s = L.active(st);
     if (sub && s && route() === '/') {
       const all = L.sessionSets(st, s.id);
-      sub.textContent = `${all.filter(x => x.done).length} of ${plural(all.length, 'set')} · ${minutes(s.startedAt, Date.now())} min`;
+      sub.textContent = t('{0} of {1} · {2} min', all.filter(x => x.done).length, count(all.length, 'set'), minutes(s.startedAt, Date.now()));
     }
   }, 15000);
 })();

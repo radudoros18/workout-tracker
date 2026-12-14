@@ -131,7 +131,7 @@ textarea.field { resize: vertical; min-height: 80px; }
 }
 .chip[aria-pressed="true"] { background: var(--secondary-container); color: var(--on-secondary-container); border-color: transparent; }
 .segmented { display: flex; border: 1px solid var(--outline); border-radius: 20px; overflow: hidden; }
-.segmented button { flex: 1; height: 40px; font-size: 15px; font-weight: 500; }
+.segmented button { flex: 1 1 0; min-width: max-content; padding: 0 8px; height: 40px; font-size: 15px; font-weight: 500; }
 .segmented button + button { border-left: 1px solid var(--outline); }
 .segmented button[aria-pressed="true"] { background: var(--secondary-container); color: var(--on-secondary-container); }
 .segmented button[aria-pressed="true"]::before { content: "✓ "; }
